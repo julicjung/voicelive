@@ -101,7 +101,7 @@ manager = ConnectionManager()
 # Environment variables for configuration
 VOICELIVE_ENDPOINT = os.getenv(
     "VOICELIVE_ENDPOINT",
-    "wss://aif-demo-pb.services.ai.azure.com/"  # Default to Azure AI Foundry VoiceLive API
+    "wss://<yourproject>.services.ai.azure.com/"  # Default to Azure AI Foundry VoiceLive API
 )
 VOICELIVE_API_KEY = os.getenv("VOICELIVE_API_KEY")
 VOICELIVE_MODEL = os.getenv("VOICELIVE_MODEL", "gpt-realtime-mini")
