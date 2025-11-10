@@ -1,0 +1,14 @@
+[project]
+name = "voicelive"
+version = "0.1.0"
+description = "FastAPI application for claim intake with WebSocket support"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "azure-ai-voicelive[aiohttp]>=1.0.0",
+    "azure-core>=1.30.0",
+    "azure-identity>=1.15.0",
+    "python-dotenv>=1.0.0",
+]

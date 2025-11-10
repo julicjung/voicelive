@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VAD Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+        }
+        .status {
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            font-size: 18px;
+            font-weight: bold;
+            text-align: center;
+        }
+        .silent {
+            background-color: #f0f0f0;
+            color: #666;
+        }
+        .speaking {
+            background-color: #4CAF50;
+            color: white;
+        }
+        button {
+            padding: 15px 30px;
+            font-size: 16px;
+            cursor: pointer;
+            background-color: #0078D4;
+            color: white;
+            border: none;
+            border-radius: 5px;
+        }
+        button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+        #rmsValue {
+            font-family: monospace;
+            font-size: 24px;
+            margin: 20px 0;
+        }
+        #threshold {
+            width: 300px;
+            margin: 20px 0;
+        }
+        .log {
+            background-color: #f5f5f5;
+            padding: 10px;
+            margin: 20px 0;
+            max-height: 300px;
+            overflow-y: auto;
+            font-family: monospace;
+            font-size: 12px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Voice Activity Detection Test</h1>
+    <p>This page tests if VAD can detect your voice without any audio playback interference.</p>
+    
+    <button id="startBtn" onclick="startVAD()">Start VAD Test</button>
+    <button id="stopBtn" onclick="stopVAD()" disabled>Stop VAD Test</button>
+    
+    <div class="status silent" id="status">
+        Not Running
+    </div>
+    
+    <div>
+        <label for="threshold">Energy Threshold: <span id="thresholdValue">0.01</span></label>
+        <input type="range" id="threshold" min="0.001" max="0.1" step="0.001" value="0.01" oninput="updateThreshold(this.value)">
+    </div>
+    
+    <div id="rmsValue">RMS: --</div>
+    
+    <div class="log" id="log"></div>
+
+    <script>
+        let audioContext = null;
+        let stream = null;
+        let analyser = null;
+        let sourceNode = null;
+        let isRunning = false;
+        let isSpeaking = false;
+        let speechFrameCount = 0;
+        let silenceFrameCount = 0;
+        let threshold = 0.01;
+        let animationFrameId = null;
+        const SPEECH_FRAMES = 3;
+        const SILENCE_FRAMES = 10;
+
+        function log(message) {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logDiv.innerHTML = `${timestamp} - ${message}<br>` + logDiv.innerHTML;
+        }
+
+        function updateThreshold(value) {
+            threshold = parseFloat(value);
+            document.getElementById('thresholdValue').textContent = threshold.toFixed(3);
+            log(`Threshold updated to ${threshold.toFixed(3)}`);
+        }
+
+        async function startVAD() {
+            try {
+                log('Requesting microphone access...');
+                
+                stream = await navigator.mediaDevices.getUserMedia({
+                    audio: {
+                        echoCancellation: { ideal: true },
+                        noiseSuppression: { ideal: true },
+                        autoGainControl: { ideal: true },
+                        sampleRate: { ideal: 16000 },
+                        channelCount: { ideal: 1 },
+                    }
+                });
+
+                log('Microphone access granted');
+
+                audioContext = new AudioContext({ sampleRate: 16000 });
+                sourceNode = audioContext.createMediaStreamSource(stream);
+                
+                // Create analyser for time-domain analysis
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 2048;
+                analyser.smoothingTimeConstant = 0;
+
+                sourceNode.connect(analyser);
+                // Note: NOT connecting to destination to avoid feedback
+
+                isRunning = true;
+                document.getElementById('startBtn').disabled = true;
+                document.getElementById('stopBtn').disabled = false;
+                document.getElementById('status').textContent = 'Listening... (Silent)';
+                
+                log('VAD started successfully');
+                analyzeAudio(); // Start analysis loop
+            } catch (error) {
+                log(`Error: ${error.message}`);
+                alert('Failed to start VAD: ' + error.message);
+            }
+        }
+
+        function stopVAD() {
+            isRunning = false;
+            
+            if (animationFrameId) {
+                cancelAnimationFrame(animationFrameId);
+                animationFrameId = null;
+            }
+
+            if (sourceNode) {
+                sourceNode.disconnect();
+                sourceNode = null;
+            }
+            
+            if (analyser) {
+                analyser.disconnect();
+                analyser = null;
+            }
+
+            if (audioContext) {
+                audioContext.close();
+                audioContext = null;
+            }
+
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+                stream = null;
+            }
+
+            isSpeaking = false;
+            speechFrameCount = 0;
+            silenceFrameCount = 0;
+
+            document.getElementById('startBtn').disabled = false;
+            document.getElementById('stopBtn').disabled = true;
+            document.getElementById('status').textContent = 'Stopped';
+            document.getElementById('status').className = 'status silent';
+            document.getElementById('rmsValue').textContent = 'RMS: --';
+            
+            log('VAD stopped');
+        }
+
+        function analyzeAudio() {
+            if (!isRunning || !analyser) {
+                return;
+            }
+
+            // Get time-domain data (raw waveform)
+            const bufferLength = analyser.fftSize;
+            const dataArray = new Uint8Array(bufferLength);
+            analyser.getByteTimeDomainData(dataArray);
+
+            // Calculate RMS from time-domain data
+            // Time-domain data is centered at 128, normalize to -1 to 1
+            let sumSquares = 0;
+            for (let i = 0; i < bufferLength; i++) {
+                const normalized = (dataArray[i] - 128) / 128;
+                sumSquares += normalized * normalized;
+            }
+            const rms = Math.sqrt(sumSquares / bufferLength);
+
+            // Update display
+            document.getElementById('rmsValue').textContent = `RMS: ${rms.toFixed(6)} (Threshold: ${threshold.toFixed(3)})`;
+
+            // Detect speech
+            const isCurrentlySpeaking = rms > threshold;
+
+            if (isCurrentlySpeaking) {
+                speechFrameCount++;
+                silenceFrameCount = 0;
+
+                if (!isSpeaking && speechFrameCount >= SPEECH_FRAMES) {
+                    isSpeaking = true;
+                    document.getElementById('status').textContent = '🎤 USER SPEAKING!';
+                    document.getElementById('status').className = 'status speaking';
+                    log(`🎤 Speech detected! RMS: ${rms.toFixed(6)}`);
+                }
+            } else {
+                silenceFrameCount++;
+                speechFrameCount = 0;
+
+                if (isSpeaking && silenceFrameCount >= SILENCE_FRAMES) {
+                    isSpeaking = false;
+                    document.getElementById('status').textContent = 'Listening... (Silent)';
+                    document.getElementById('status').className = 'status silent';
+                    log(`🔇 Speech ended. RMS: ${rms.toFixed(6)}`);
+                }
+            }
+            
+            // Continue analysis loop
+            animationFrameId = requestAnimationFrame(analyzeAudio);
+        }
+    </script>
+</body>
+</html>
